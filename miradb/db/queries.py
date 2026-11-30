@@ -1,9 +1,11 @@
 import json
 import logging
 import math
+from datetime import datetime
 
 from sqlalchemy import Text, case, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.expression import text as sa_text
 from sympy import Derivative, latex
@@ -1072,6 +1074,60 @@ def remove_text_ref(client: MiraDatabaseClient, pmid: str) -> bool:
     return client.mutate(_write)
 
 
+def add_text_annotation(
+    client: MiraDatabaseClient,
+    pmid: str,
+    annotations: dict,
+    term_provenance: dict | None = None,
+    medline_indexed: bool | None = None,
+) -> None:
+    """Add or update a paper's annotations from a TemplateModel.
+
+    Writes one ``text_annotations`` row per PMID. If the paper already has a
+    row, it is replaced, so re-running ingestion picks up new annotations.
+
+    Parameters
+    ----------
+    client :
+        The database client to use.
+    pmid :
+        The PubMed ID of the paper; must already be in ``text_references``.
+    annotations :
+        The ``annotations`` of a TemplateModel JSON.
+    term_provenance :
+        Label and sources of each term, from the annotation pipeline.
+    medline_indexed :
+        Whether the paper was indexed with MeSH.
+    """
+    def _dt(value):
+        return datetime.fromisoformat(value) if value else None
+
+    row = {
+        "pmid": str(pmid),
+        "abstract": annotations.get("description") or None,
+        "license": annotations.get("license"),
+        "time_scale": annotations.get("time_scale"),
+        "time_start": _dt(annotations.get("time_start")),
+        "time_end": _dt(annotations.get("time_end")),
+        **{f: list(annotations.get(f) or []) for f in ANNOTATION_TERM_FIELDS},
+        "term_provenance": term_provenance,
+        "medline_indexed": medline_indexed,
+    }
+
+    def _write(sess):
+        stmt = pg_insert(TextAnnotation).values(row)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[TextAnnotation.pmid],
+            set_={
+                **{c: stmt.excluded[c] for c in row if c != "pmid"},
+                "updated_at": func.now(),
+            },
+        )
+        sess.execute(stmt)
+
+    client.mutate(_write)
+
+
 def add_text_content(
     client: MiraDatabaseClient,
     text_ref: int,
@@ -1228,6 +1284,75 @@ def get_all_text_contents(client: MiraDatabaseClient) -> list[dict]:
             .all()
         )
         return [p.to_dict() for p in p_sources]
+
+
+def list_loaded_text_contents(client: MiraDatabaseClient) -> set[tuple[str, int]]:
+    """Return the (pmid, extraction_method_id) pairs already in text_contents.
+
+    Parameters
+    ----------
+    client :
+        The database client to use.
+
+    Returns
+    -------
+    :
+        A set of ``(pmid, extraction_method_id)`` tuples.
+    """
+    stmt = select(TextRef.pmid, TextContent.extraction_method_id).join(
+        TextContent, TextContent.text_ref == TextRef.id
+    )
+    return {
+        (row["pmid"], row["extraction_method_id"])
+        for row in client.query(stmt)
+    }
+
+
+def list_loaded_scenario_sources(
+    client: MiraDatabaseClient,
+) -> set[tuple[str, int]]:
+    """Return the (pmid, extraction_method_id) pairs that have scenarios.
+
+    Parameters
+    ----------
+    client :
+        The database client to use.
+
+    Returns
+    -------
+    :
+        A set of ``(pmid, extraction_method_id)`` tuples with at least one
+        scenario.
+    """
+    stmt = (
+        select(TextRef.pmid, Scenario.extraction_method_id)
+        .join(TextContent, TextContent.text_ref == TextRef.id)
+        .join(Scenario, Scenario.txt_content_ref == TextContent.id)
+        .distinct()
+    )
+    return {
+        (row["pmid"], row["extraction_method_id"])
+        for row in client.query(stmt)
+    }
+
+
+def list_pmids_missing_metadata(client: MiraDatabaseClient) -> set[str]:
+    """Return the PMIDs whose title or publication year is not set.
+
+    Parameters
+    ----------
+    client :
+        The database client to use.
+
+    Returns
+    -------
+    :
+        A set of PMIDs.
+    """
+    stmt = select(TextRef.pmid).where(
+        or_(TextRef.title.is_(None), TextRef.year.is_(None))
+    )
+    return {row["pmid"] for row in client.query(stmt)}
 
 
 def remove_text_content(client: MiraDatabaseClient, text_ref: int) -> bool:

@@ -10,7 +10,10 @@ import pystow
 from tqdm import tqdm
 
 from miradb.db.client import MiraDatabaseClient, get_client
-from miradb.db.extraction_methods import EXTRACTION_METHODS_INFO
+from miradb.db.extraction_methods import (
+    EXTRACTION_METHODS_INFO,
+    collect_method_folders,
+)
 from miradb.db import queries
 
 
@@ -69,6 +72,10 @@ def ingest_extraction_method(
 ):
     """Ingest TemplateModel outputs from per-PMID folders into the database.
 
+    Papers already loaded for this method are skipped without reading their
+    files. Annotations for those papers are not refreshed; use
+    ``scripts/populate_annotations.py`` for that.
+
     Parameters
     ----------
     client :
@@ -88,8 +95,12 @@ def ingest_extraction_method(
     """
     method_folder = method_folder or method
     extraction_id = queries.get_extraction_method_id(client, method)
+    # One query up front, so loaded papers cost no file reads
+    loaded = queries.list_loaded_text_contents(client)
 
     for pmid in tqdm(folder_names, desc=f"Ingesting [{method_folder} -> {method}]"):
+        if (pmid, extraction_id) in loaded:
+            continue
         try:
             # Load TemplateModel JSON
             model_file = model_path / pmid / "tm" / method_folder / f"{pmid}.json"
@@ -178,6 +189,17 @@ def ingest_extraction_method(
                 grounded_concepts=intermediates["ode"]["concepts"],
                 mira_template_model=data,
             )
+            # Provenance (term labels and sources) is saved with
+            # the intermediates by generate_template_models.py
+            ann_extra = intermediates.get("annotations") or {}
+            if data.get("annotations"):
+                queries.add_text_annotation(
+                    client=client,
+                    pmid=pmid,
+                    annotations=data["annotations"],
+                    term_provenance=ann_extra.get("provenance"),
+                    medline_indexed=ann_extra.get("medline_indexed"),
+                )
 
         except FileNotFoundError:
             # No output for this PMID under this method, which is expected when
@@ -230,15 +252,16 @@ def ingest_scenarios(
     method: str,
     model_path: Path = MODEL_PATH,
     method_folder: str | None = None,
+    refresh: bool = False,
 ):
     """Ingest the scenarios saved by generate_template_models.py.
 
     Reads ``<pmid>/tm/<method>/<pmid>_scenarios.json`` for each PMID. Each
     scenario is linked to the paper's text content for this extraction method,
     so ``ingest_extraction_method`` must have been run for the method first.
-    Scenarios and parameters that are already in the database are skipped, so
-    this is safe to re-run; a re-run adds any parameters missing from an
-    existing scenario.
+    Papers that already have scenarios for this method are skipped without
+    reading their file. With ``refresh``, every file is read and any scenarios
+    or parameters missing from the database are added.
 
     Parameters
     ----------
@@ -256,11 +279,16 @@ def ingest_scenarios(
         Name of the folder under ``<pmid>/tm`` to read outputs from, if it
         differs from ``method`` (e.g. ``xml_text`` stored as
         ``xml_extraction``). Defaults to ``method``.
+    refresh :
+        If True, also re-read files for papers that already have scenarios.
     """
     method_folder = method_folder or method
     extraction_id = queries.get_extraction_method_id(client, method)
+    loaded = set() if refresh else queries.list_loaded_scenario_sources(client)
 
     for pmid in tqdm(folder_names, desc=f"Ingesting scenarios [{method_folder} -> {method}]"):
+        if (pmid, extraction_id) in loaded:
+            continue
         try:
             scenarios_file = (
                 model_path / pmid / "tm" / method_folder / f"{pmid}_scenarios.json"
@@ -346,8 +374,12 @@ def update_metadata_from_nxml(
     client: MiraDatabaseClient,
     folder_names: list[str],
     model_path: Path = MODEL_PATH,
+    refresh: bool = False,
 ):
     """Parse article NXML files and update bibliographic metadata.
+
+    Only papers whose title or year is missing are updated, unless
+    ``refresh`` is set.
 
     Parameters
     ----------
@@ -358,7 +390,13 @@ def update_metadata_from_nxml(
     model_path :
         Root directory that contains per-PMID subfolders, by default
         ``MODEL_PATH``.
+    refresh :
+        If True, update every paper in ``folder_names``.
     """
+    if not refresh:
+        missing = queries.list_pmids_missing_metadata(client)
+        folder_names = [pmid for pmid in folder_names if pmid in missing]
+
     for pmid in tqdm(folder_names, desc="Updating metadata"):
         base_path = model_path / str(pmid)
 
@@ -470,6 +508,12 @@ def main():
         help="Read outputs from tm/FOLDER and store them as extraction method "
              "METHOD, e.g. xml_text=xml_extraction. Can be repeated.",
     )
+    parser.add_argument(
+        "--refresh", action="store_true",
+        help="Re-read scenario and metadata files for papers already in the "
+             "database, filling in anything missing. Template models already "
+             "loaded are never replaced.",
+    )
     args = parser.parse_args()
 
     known_methods = [m["extraction_method"] for m in EXTRACTION_METHODS_INFO]
@@ -489,17 +533,27 @@ def main():
 
     add_extraction_methods(client=client, extraction_methods=EXTRACTION_METHODS_INFO)
     folder_names = [f.name for f in args.path.iterdir() if f.is_dir()]
+    # One walk of <pmid>/tm/ tells us which method folders exist, so papers
+    # without a given method's output are never opened
+    papers_by_method, _ = collect_method_folders(args.path)
 
     for method, method_folders in folders_by_method.items():
         for method_folder in method_folders:
+            pmids = [
+                pmid for pmid in folder_names
+                if pmid in papers_by_method.get(method_folder, ())
+            ]
             ingest_extraction_method(
-                client, folder_names, method, args.path, method_folder
+                client, pmids, method, args.path, method_folder
             )
             ingest_scenarios(
-                client, folder_names, method, args.path, method_folder
+                client, pmids, method, args.path, method_folder,
+                refresh=args.refresh,
             )
 
-    update_metadata_from_nxml(client, folder_names, args.path)
+    update_metadata_from_nxml(
+        client, folder_names, args.path, refresh=args.refresh
+    )
 
 
 if __name__ == "__main__":
