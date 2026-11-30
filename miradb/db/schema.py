@@ -121,7 +121,6 @@ class TextAnnotation(Base, EpiTable):
             'pathogens': self.pathogens,
             'hosts': self.hosts,
             'locations': self.locations,
-            'model_types': self.model_types,
             'term_provenance': self.term_provenance,
             'medline_indexed': self.medline_indexed,
             'created_at': self.created_at.isoformat() if self.created_at else None,
