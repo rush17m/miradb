@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -13,6 +14,10 @@ from miradb.db.extraction_methods import EXTRACTION_METHODS_PRIORITY
 
 
 logger = logging.getLogger(__name__)
+
+# Where the MCP server's landing page is, linked from the explorer's banner.
+# Deployed, it is on the same host; set this when it runs on another port.
+MCP_URL = os.environ.get("MIRADB_MCP_URL", "/mcp")
 
 explorer_blueprint = Blueprint("explorer", __name__, url_prefix="/explorer")
 explorer_blueprint.template_folder = "templates"
@@ -38,6 +43,7 @@ def index():
     return render_template(
         "explorer.html",
         extraction_method_priority=EXTRACTION_METHODS_PRIORITY,
+        mcp_url=MCP_URL,
     )
 
 
@@ -282,4 +288,46 @@ def download_sympy(ode_id: int):
         mimetype="text/plain",
         as_attachment=True,
         download_name=f"model_{ode_id}.py",
+    )
+
+
+@explorer_blueprint.route("/api/models/<int:ode_id>/download/pygom")
+def download_pygom(ode_id: int):
+    """Export the given model as a Python file that builds a PyGOM model"""
+    tm = queries.get_template_model_by_ode_id(get_db_client(), ode_id)
+    if tm is None:
+        abort(404, description=f"No TemplateModel found for ode id {ode_id}")
+
+    try:
+        py_str = export.to_pygom(tm)
+    except Exception:
+        logger.exception(f"PyGOM export failed for ode_id={ode_id}")
+        abort(500, description="PyGOM export failed - see server logs.")
+
+    return send_file(
+        io.BytesIO(py_str.encode()),
+        mimetype="text/plain",
+        as_attachment=True,
+        download_name=f"model_{ode_id}_pygom.py",
+    )
+
+
+@explorer_blueprint.route("/api/models/<int:ode_id>/download/starsim")
+def download_starsim(ode_id: int):
+    """Export the given model in Starsim's JSON format"""
+    tm = queries.get_template_model_by_ode_id(get_db_client(), ode_id)
+    if tm is None:
+        abort(404, description=f"No TemplateModel found for ode id {ode_id}")
+
+    try:
+        js_str = export.to_starsim(tm)
+    except Exception:
+        logger.exception(f"Starsim export failed for ode_id={ode_id}")
+        abort(500, description="Starsim export failed - see server logs.")
+
+    return send_file(
+        io.BytesIO(js_str.encode()),
+        mimetype="application/json",
+        as_attachment=True,
+        download_name=f"model_{ode_id}_starsim.json",
     )

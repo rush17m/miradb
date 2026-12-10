@@ -118,12 +118,12 @@ spec at `/api/docs/openapi.json` and interactive documentation at
 | `GET /api/models` | Search models by `q`, `pmid`, `method` and `concept` (a grounding CURIE), paginated |
 | `GET /api/models/<pmid>` | The highest priority model of a publication |
 | `GET /api/models/<pmid>/<method>` | The model extracted by a given method |
-| `GET`/`POST /api/download` | All models matching the search filters, as JSON Lines or a zip of SBML or SymPy files |
+| `GET`/`POST /api/download` | All models matching the search filters, as JSON Lines or a zip of SBML, SymPy, PyGOM or Starsim files |
 | `GET /api/publications` | List or search publications |
 | `GET /api/publications/<pmid>` | Publication metadata and its models |
 | `GET /api/publications/<pmid>/scenarios` | Scenarios and parameters of a publication |
 
-Model endpoints take `format=json|sbml|sympy`, and `best=true` keeps only
+Model endpoints take `format=json|sbml|sympy|pygom|starsim`, and `best=true` keeps only
 the highest priority model per publication. For example:
 
 ```bash

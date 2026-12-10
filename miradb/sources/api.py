@@ -22,12 +22,21 @@ publications_tag = Tag(name="publications", description="Source publications")
 
 api_blueprint = APIBlueprint("api", __name__, url_prefix="/api")
 
-Format = Literal["json", "sbml", "sympy"]
-EXTENSIONS = {"json": "json", "sbml": "xml", "sympy": "py"}
+Format = Literal["json", "sbml", "sympy", "pygom", "starsim"]
+# Appended to <pmid>_<method> to name a model's file
+SUFFIXES = {
+    "json": ".json",
+    "sbml": ".xml",
+    "sympy": ".py",
+    "pygom": "_pygom.py",
+    "starsim": "_starsim.json",
+}
 MIMETYPES = {
     "json": "application/json",
     "sbml": "application/xml",
     "sympy": "text/x-python",
+    "pygom": "text/x-python",
+    "starsim": "application/json",
 }
 
 
@@ -58,7 +67,7 @@ class ModelSearch(ModelFilter):
 class DownloadFilter(ModelFilter):
     format: Format = Field(
         "json",
-        description="json gives JSON Lines, sbml and sympy give a zip",
+        description="json gives JSON Lines, the other formats give a zip",
     )
 
 
@@ -166,7 +175,13 @@ def _model_file(record: dict, fmt: str) -> str:
     if fmt == "json":
         return json.dumps(record)
     tm = export.load_template_model(record["template_model"])
-    return export.to_sbml(tm) if fmt == "sbml" else export.to_sympy(tm)
+    converters = {
+        "sbml": export.to_sbml,
+        "sympy": export.to_sympy,
+        "pygom": export.to_pygom,
+        "starsim": export.to_starsim,
+    }
+    return converters[fmt](tm)
 
 
 def _model_response(record: dict | None, fmt: str):
@@ -183,8 +198,7 @@ def _model_response(record: dict | None, fmt: str):
         io.BytesIO(content.encode()),
         mimetype=MIMETYPES[fmt],
         as_attachment=True,
-        download_name=f"{record['pmid']}_{record['method']}."
-        f"{EXTENSIONS[fmt]}",
+        download_name=f"{record['pmid']}_{record['method']}{SUFFIXES[fmt]}",
     )
 
 
@@ -209,7 +223,7 @@ def _download(f: DownloadFilter):
             except Exception:
                 logger.warning(f"Skipping {r['pmid']} {r['method']}")
                 continue
-            name = f"{r['pmid']}_{r['method']}.{EXTENSIONS[f.format]}"
+            name = f"{r['pmid']}_{r['method']}{SUFFIXES[f.format]}"
             zf.writestr(name, content)
     buf.seek(0)
     return send_file(
@@ -246,8 +260,8 @@ def search_models(query: ModelSearch):
 def get_best_model(path: PmidPath, query: FormatQuery):
     """Get the highest priority model of a publication
 
-    The json format returns the model with its metadata, sbml and sympy
-    return a file.
+    The json format returns the model with its metadata, the other
+    formats return a file.
     """
     _, records = queries.search_models(
         get_db_client(), pmids=[path.pmid], best=True, full=True
@@ -263,8 +277,8 @@ def get_best_model(path: PmidPath, query: FormatQuery):
 def get_model(path: ModelPath, query: FormatQuery):
     """Get the model extracted from a publication by a given method
 
-    The json format returns the model with its metadata, sbml and sympy
-    return a file.
+    The json format returns the model with its metadata, the other
+    formats return a file.
     """
     _, records = queries.search_models(
         get_db_client(), pmids=[path.pmid], method=path.method, full=True
