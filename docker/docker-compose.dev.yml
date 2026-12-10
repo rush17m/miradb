@@ -7,6 +7,9 @@ services:
     image: miradb.app:dev
     ports: !override
       - "8013:5000"
+    environment:
+      # No load balancer routes /mcp to the MCP server here
+      MIRADB_MCP_URL: "http://localhost:8014/mcp"
   mcp:
     image: miradb.mcp:dev
     ports: !override

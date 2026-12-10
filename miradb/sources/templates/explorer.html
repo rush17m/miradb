@@ -230,6 +230,10 @@
         .dl-btn-sbml:hover   { background: #d1fae5; }
         .dl-btn-sympy  { border-color: #c4b5fd; color: #6d28d9; }
         .dl-btn-sympy:hover  { background: #ede9fe; }
+        .dl-btn-pygom  { border-color: #fcd34d; color: #92400e; }
+        .dl-btn-pygom:hover  { background: #fef3c7; }
+        .dl-btn-starsim { border-color: #f9a8d4; color: #9d174d; }
+        .dl-btn-starsim:hover { background: #fce7f3; }
         .dl-btn.downloading { opacity: .6; pointer-events: none; }
 
         /* ── Summary card eq box — scrollable ── */
@@ -352,6 +356,43 @@
         #ov-panel::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 4px; background: var(--ov-s1); transition: background .15s; }
         #ov-panel.is-country::before { background: var(--ov-accent); }
         #ov-panel.is-preview { background: var(--ov-accent-soft); }
+
+        /* ── Overview placeholder while its data and the world map load ──
+           Sized like the loaded content so the model cards don't move */
+        #ov-loading-note { display: none; }
+        #overview.ov-loading .ov-map-col { position: relative; }
+        #overview.ov-loading #ov-loading-note {
+            display: flex; align-items: center; gap: .5rem;
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: #fff; border: 1px solid var(--ov-border); border-radius: 999px;
+            padding: .4rem .9rem; font-size: .78rem; color: var(--ov-ink-2);
+            box-shadow: 0 1px 3px rgba(0,0,0,.06); white-space: nowrap;
+        }
+        #overview.ov-loading :is(#ov-map, #ov-years, #ov-p-stats, #ov-p-size, #ov-p-dis, #ov-p-cov,
+                                 #ov-bars-country, #ov-bars-diseases, #ov-bars-pathogens, #ov-bars-hosts) {
+            background: linear-gradient(90deg, var(--ov-grid) 25%, #f7f8fa 50%, var(--ov-grid) 75%);
+            background-size: 200% 100%;
+            animation: ov-shimmer 1.4s linear infinite;
+            border-radius: .4rem;
+        }
+        #overview.ov-loading :is(#ov-bars-country, #ov-bars-diseases, #ov-bars-pathogens, #ov-bars-hosts) { min-height: 176px; }
+        #overview.ov-loading #ov-p-stats { min-height: 150px; }
+        #overview.ov-loading #ov-p-size  { min-height: 82px; }
+        #overview.ov-loading #ov-p-dis   { min-height: 150px; }
+        #overview.ov-loading #ov-p-cov   { min-height: 25px; }
+        #overview.ov-loading #ov-n-humans { visibility: hidden; }
+        /* Reserve the space the legends and year menus take once filled */
+        #overview.ov-loading #ov-map-legend { display: inline-block; width: 442px; max-width: 100%; height: 17px; }
+        #overview.ov-loading #ov-year-legend { min-height: 17px; }
+        #overview.ov-loading #ov-panel .ov-scope { min-height: 33px; }
+        #overview.ov-loading #ov-explore .ov-hdr { min-height: 41px; }
+        #overview.ov-loading :is(#ov-y0, #ov-y1) { min-width: 82px; }
+        /* Filters do nothing until the overview data is in */
+        #overview.ov-loading #ov-toolbar { opacity: .55; pointer-events: none; }
+        @keyframes ov-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+        @media (prefers-reduced-motion: reduce) {
+            #overview.ov-loading * { animation: none !important; }
+        }
         #ov-panel .ov-scope { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
         #ov-panel .ov-scope .dot { width: 12px; height: 12px; border-radius: 3px; background: var(--ov-s1); flex-shrink: 0; }
         #ov-panel.is-country .ov-scope .dot { background: var(--ov-accent); }
@@ -449,6 +490,11 @@
                 <i class="bi bi-braces"></i>
                 REST API
             </a>
+            <a class="banner-link" href="{{ mcp_url }}"
+               title="Connect an AI assistant to MIRA-DB through the Model Context Protocol">
+                <i class="bi bi-plug"></i>
+                MCP server
+            </a>
             <a class="banner-link" href="https://github.com/gyorilab/miradb" target="_blank" rel="noopener">
                 <i class="bi bi-github"></i>
                 View on GitHub
@@ -465,7 +511,7 @@
             <!-- Grid view -->
             <div id="grid-view">
                 <!-- Overview: map + linked stats panel, term charts, filters -->
-                <div id="overview" style="display:none;">
+                <div id="overview" class="ov-loading" aria-busy="true">
                     <div class="ov-card mb-3" id="ov-explore">
                         <div class="ov-hdr">
                             <h6 class="mb-0">Explore by location</h6>
@@ -474,6 +520,10 @@
                         <div class="ov-body">
                             <div class="ov-map-col">
                                 <svg id="ov-map" width="100%" viewBox="0 0 960 470"></svg>
+                                <div id="ov-loading-note" role="status">
+                                    <span class="spinner-border spinner-border-sm text-secondary"></span>
+                                    Loading the map and filters&hellip; they'll be usable in a few seconds
+                                </div>
                                 <div class="ov-legend mt-1">
                                     <span class="me-1">Papers per country:</span>
                                     <span id="ov-map-legend" class="ov-legend"></span>
@@ -514,10 +564,10 @@
                     <div id="ov-toolbar" class="mb-3">
                         <div class="ov-search"><i class="bi bi-search"></i><input id="ov-q" class="form-control" placeholder="Search title, author, PMID or concept" title="Matches title, authors, PMID, year and the models' variable names, groundings and context" autocomplete="off"><span id="ov-q-spin" class="spinner-border text-secondary" style="display:none"></span></div>
                         <div class="sep"></div>
-                        <div class="position-relative" data-facet="diseases" data-name="Disease"></div>
-                        <div class="position-relative" data-facet="pathogens" data-name="Pathogen"></div>
-                        <div class="position-relative" data-facet="locations" data-name="Location"></div>
-                        <div class="position-relative" data-facet="hosts" data-name="Host"></div>
+                        <div class="position-relative" data-facet="diseases" data-name="Disease"><button class="ov-tb-btn" disabled><i class="bi bi-virus2"></i>Disease <i class="bi bi-chevron-down" style="font-size:.6rem"></i></button></div>
+                        <div class="position-relative" data-facet="pathogens" data-name="Pathogen"><button class="ov-tb-btn" disabled><i class="bi bi-bug"></i>Pathogen <i class="bi bi-chevron-down" style="font-size:.6rem"></i></button></div>
+                        <div class="position-relative" data-facet="locations" data-name="Location"><button class="ov-tb-btn" disabled><i class="bi bi-geo-alt"></i>Location <i class="bi bi-chevron-down" style="font-size:.6rem"></i></button></div>
+                        <div class="position-relative" data-facet="hosts" data-name="Host"><button class="ov-tb-btn" disabled><i class="bi bi-person"></i>Host <i class="bi bi-chevron-down" style="font-size:.6rem"></i></button></div>
                         <div class="sep"></div>
                         <span class="ov-mini">Year</span>
                         <select id="ov-y0" class="form-select" style="width:auto"></select><span class="ov-mini">&ndash;</span>
@@ -541,8 +591,10 @@
                                 <li><a class="dropdown-item small" href="#" data-format="json">JSON Lines</a></li>
                                 <li><a class="dropdown-item small" href="#" data-format="sbml">SBML (zip)</a></li>
                                 <li><a class="dropdown-item small" href="#" data-format="sympy">SymPy (zip)</a></li>
+                                <li><a class="dropdown-item small" href="#" data-format="pygom">PyGOM (zip)</a></li>
+                                <li><a class="dropdown-item small" href="#" data-format="starsim">Starsim (zip)</a></li>
                                 <li id="ov-dl-note" class="px-3 pt-1 text-muted" style="font-size:.7rem;max-width:220px">
-                                    Filter the papers to download as SBML or SymPy
+                                    Filter the papers to download in formats other than JSON
                                 </li>
                             </ul>
                         </div>
@@ -888,6 +940,14 @@ async function openDetail(pmid) {
                                 title="ODEs as SymPy (MIRA OdeModel)">
                             <i class="bi bi-file-earmark-text"></i> SymPy
                         </button>
+                        <button class="dl-btn dl-btn-pygom" data-format="pygom"
+                                title="Python file that builds a PyGOM model">
+                            <i class="bi bi-filetype-py"></i> PyGOM
+                        </button>
+                        <button class="dl-btn dl-btn-starsim" data-format="starsim"
+                                title="Starsim JSON, load with starsim.import_from">
+                            <i class="bi bi-filetype-json"></i> Starsim
+                        </button>
                     </div>
                 </div>
                 <div class="ode-card-body">
@@ -1186,9 +1246,11 @@ function symbolLatex(symbol) {
    Download handler
 ════════════════════════════════════════════════════════════ */
 const FORMAT_META = {
-    json:  { ext: 'json',  mime: 'application/json',  label: 'JSON'  },
-    sbml:  { ext: 'xml',   mime: 'application/xml',   label: 'SBML'  },
-    sympy: { ext: 'py',    mime: 'text/plain',        label: 'SymPy' },
+    json:    { suffix: '.json',         mime: 'application/json', label: 'JSON'    },
+    sbml:    { suffix: '.xml',          mime: 'application/xml',  label: 'SBML'    },
+    sympy:   { suffix: '.py',           mime: 'text/plain',       label: 'SymPy'   },
+    pygom:   { suffix: '_pygom.py',     mime: 'text/plain',       label: 'PyGOM'   },
+    starsim: { suffix: '_starsim.json', mime: 'application/json', label: 'Starsim' },
 };
 
 async function triggerDownload(modelId, format, btn) {
@@ -1205,7 +1267,7 @@ async function triggerDownload(modelId, format, btn) {
         const url  = URL.createObjectURL(blob);
         const a    = document.createElement('a');
         a.href     = url;
-        a.download = `model_${modelId}.${meta.ext}`;
+        a.download = `model_${modelId}${meta.suffix}`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1364,7 +1426,9 @@ async function ovLoad() {
         OV.world = world;
         OV.ready = true;
         ovInitToolbar();
-        document.getElementById('overview').style.display = '';
+        const overview = document.getElementById('overview');
+        overview.classList.remove('ov-loading');
+        overview.removeAttribute('aria-busy');
         // No filters are active yet, so keep the cards already drawn (and
         // their in-flight equation loads) and just add the annotation strips
         ovRender({ grid: false });
@@ -1372,8 +1436,9 @@ async function ovLoad() {
         // A paper opened before the overview loaded gets its tags now
         if (selectedPmid) ovRenderDetailTags(selectedPmid);
     } catch (err) {
-        // Leave the overview hidden; the card grid works without it
+        // Hide the overview; the card grid works without it
         console.error('Overview load error:', err);
+        document.getElementById('overview').style.display = 'none';
     }
 }
 
@@ -1452,7 +1517,7 @@ function ovUpdateGridCount(n) {
 
 /* ── Bulk download of the papers shown in the grid ── */
 // Without filters only JSON Lines is offered, since converting the whole
-// corpus to SBML or SymPy is slow
+// corpus to formats other than JSON is slow
 function ovUpdateDownload(n) {
     const filtered = OV.ready && ovHasFilters();
     document.getElementById('ov-dl').hidden = filtered && !n;

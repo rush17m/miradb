@@ -55,6 +55,12 @@ connect a client to the same MCP URL:
 - MCP: http://localhost:8004/mcp (a browser GET shows the landing page; the same
   URL is the Streamable HTTP MCP endpoint)
 
+The explorer's banner links to the MCP landing page at `/mcp` on its own host,
+which is where the load balancer sends `/mcp*` in production. When nothing
+routes `/mcp` to the MCP server, set `MIRADB_MCP_URL` on the `app` service to
+its address. The dev stack does this (`http://localhost:8014/mcp`); for the
+base stack run locally, use `http://localhost:8004/mcp`.
+
 The database connection is configured via `MIRADB_DB_*` in `docker-compose.yml`.
 
 ## DB dump update
